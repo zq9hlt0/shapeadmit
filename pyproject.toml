@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "shapeadmit"
+version = "0.1.0"
+description = "Check replacement compatibility of declared tensor input contracts"
+readme = "README.md"
+requires-python = ">=3.10"
+
+[project.scripts]
+shapeadmit = "shapeadmit.cli:entrypoint"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+target-version = "py310"

@@ -1,0 +1,1 @@
+{"schema": 1, "inputs": {"mask": {"dtype": "bool", "shape": ["batch", "mask_length"]}, "tokens": {"dtype": "int64", "shape": ["batch", "token_length"]}}, "symbols": {"batch": [1, 16], "mask_length": [1, 128], "token_length": [1, 128]}}

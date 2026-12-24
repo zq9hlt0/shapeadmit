@@ -1,0 +1,1 @@
+{"schema": 1, "inputs": {"mask": {"dtype": "bool", "shape": [1, 1]}, "tokens": {"dtype": "int64", "shape": [1, 2]}}}
