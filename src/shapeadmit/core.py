@@ -1,4 +1,4 @@
-"""Inclusion and concrete counterexamples for finite tensor shape contracts."""
+"""Inclusion, intersection and witnesses for finite tensor shape contracts."""
 
 import re
 from dataclasses import dataclass
@@ -236,6 +236,16 @@ def _counterexample(source, target):
     return None
 
 
+def _request_document(concrete):
+    return {
+        "schema": 1,
+        "inputs": {
+            name: {"dtype": dtype, "shape": list(shape)}
+            for name, (dtype, shape) in concrete.items()
+        },
+    }
+
+
 def _direction(source, target):
     witness = _counterexample(source, target)
     if witness is None:
@@ -245,13 +255,7 @@ def _direction(source, target):
         raise AssertionError("counterexample must satisfy source and violate target")
     return {
         "admitted": False,
-        "counterexample": {
-            "schema": 1,
-            "inputs": {
-                k: {"dtype": dt, "shape": list(shape)}
-                for k, (dt, shape) in witness.items()
-            },
-        },
+        "counterexample": _request_document(witness),
         "rejection": rejection,
     }
 
@@ -271,5 +275,70 @@ def compare(baseline, replacement):
         "relationship": relation[(forward["admitted"], reverse["admitted"])],
         "baseline_to_replacement": forward,
         "replacement_to_baseline": reverse,
+        "scope": "declared tensor input metadata only, not model or runtime equivalence",
+    }
+
+
+def _common_assignment(left, right):
+    mismatch = _structure(left, _request(right, {}))
+    if mismatch is not None:
+        return None, mismatch
+
+    # Left slots already encode left equalities. Right-slot anchors link them
+    # without treating equal slot numbers in different contracts as shared names.
+    positions = [
+        (name, index, old, new)
+        for name, spec in left.items()
+        for index, (old, new) in enumerate(zip(spec.axes, right[name].axes))
+    ]
+    parents = {old.slot: old.slot for _, _, old, _ in positions}
+
+    def root(slot):
+        while parents[slot] != slot:
+            parents[slot] = parents[parents[slot]]
+            slot = parents[slot]
+        return slot
+
+    anchors = {}
+    for _, _, old, new in positions:
+        anchor = anchors.setdefault(new.slot, old.slot)
+        parents[root(old.slot)] = root(anchor)
+
+    # Apply interval constraints only after the two sets of equalities are merged.
+    bounds = {}
+    for name, index, old, new in positions:
+        group = root(old.slot)
+        lo, hi, first_name, first_axis = bounds.get(group, (0, MAX_DIM, name, index))
+        bounds[group] = (
+            max(lo, old.lower, new.lower),
+            min(hi, old.upper, new.upper),
+            first_name,
+            first_axis,
+        )
+    for lo, hi, name, axis in bounds.values():
+        if lo > hi:
+            return None, {
+                "code": "EMPTY_INTERVAL",
+                "input": name,
+                "axis": axis,
+                "minimum": lo,
+                "maximum": hi,
+            }
+
+    values = {slot: bounds[root(slot)][0] for slot in parents}
+    witness = _request(left, values)
+    if _rejection(left, witness) is not None or _rejection(right, witness) is not None:
+        raise AssertionError("common request must satisfy both contracts")
+    return _request_document(witness), None
+
+
+def common_request(left, right):
+    """Find a concrete metadata-only request both declared contracts admit."""
+    witness, reason = _common_assignment(_compile(left), _compile(right))
+    return {
+        "schema": "shapeadmit-common-request-v1",
+        "overlap": witness is not None,
+        "request": witness,
+        "reason": reason,
         "scope": "declared tensor input metadata only, not model or runtime equivalence",
     }

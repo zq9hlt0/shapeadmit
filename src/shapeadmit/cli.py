@@ -6,7 +6,7 @@ import os
 import stat
 import sys
 
-from .core import InvalidContract, check, compare
+from .core import InvalidContract, check, common_request, compare
 
 MAX_INPUT_BYTES = 256 * 1024
 
@@ -55,6 +55,11 @@ def _execute(argv):
     check_parser = sub.add_parser("check", help="Check one request's metadata")
     check_parser.add_argument("contract")
     check_parser.add_argument("request")
+    common_parser = sub.add_parser(
+        "common-request", help="Find a request both contracts admit"
+    )
+    common_parser.add_argument("left")
+    common_parser.add_argument("right")
     args = parser.parse_args(argv)
     try:
         if args.mode == "compare":
@@ -62,6 +67,11 @@ def _execute(argv):
                 _read(args.baseline, "baseline"), _read(args.replacement, "replacement")
             )
             passed = result["baseline_to_replacement"]["admitted"]
+        elif args.mode == "common-request":
+            result = common_request(
+                _read(args.left, "left"), _read(args.right, "right")
+            )
+            passed = result["overlap"]
         else:
             result = check(
                 _read(args.contract, "contract"), _read(args.request, "request")

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from shapeadmit import InvalidContract, check, compare
+from shapeadmit import InvalidContract, check, common_request, compare
 from shapeadmit.core import MAX_DIM
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
@@ -178,6 +178,102 @@ def test_exhaustive_64_requests_per_seeded_pair():
                 assert item["counterexample"] is None and item["rejection"] is None
 
 
+def test_common_request_merges_both_equality_sets_before_checking_bounds():
+    # Each aligned interval overlaps, but left ties a[0]=a[1] and right ties
+    # a[1]=b[0]. This would require the whole component to be both 1 and 3.
+    left = contract(["x", "x"], [3], symbols={"x": [0, 3]})
+    right = contract([1, "y"], ["y"], symbols={"y": [0, 3]})
+    result = common_request(left, right)
+    assert not result["overlap"] and result["request"] is None
+    assert result["reason"] == {
+        "code": "EMPTY_INTERVAL",
+        "input": "a",
+        "axis": 0,
+        "minimum": 3,
+        "maximum": 1,
+    }
+    assert common_request(right, left) == result
+
+
+@pytest.mark.parametrize("boundary", [0, MAX_DIM])
+def test_common_request_at_closed_boundary(boundary):
+    left = contract(["x", "x"], [None], symbols={"x": [0, None]})
+    right = contract([None, boundary], [boundary])
+    result = common_request(left, right)
+    assert result["overlap"] and result["reason"] is None
+    assert result["request"] == request([boundary, boundary], [boundary])
+    assert check(left, result["request"])["accepted"]
+    assert check(right, result["request"])["accepted"]
+    assert common_request(right, left) == result
+
+
+def test_common_request_does_not_share_symbol_names_across_contracts():
+    left = contract(["d", 7], [], symbols={"d": [1, 1]})
+    right = contract([1, "d"], [], symbols={"d": [7, 7]})
+    assert common_request(left, right)["request"] == request([1, 7], [])
+
+
+def test_common_request_distinguishes_overlapping_and_disjoint_incomparability():
+    left = contract(["x"], [], symbols={"x": [2, 4]})
+    overlapping = contract(["y"], [], symbols={"y": [3, 5]})
+    disjoint = contract(["y"], [], symbols={"y": [5, 6]})
+    assert compare(left, overlapping)["relationship"] == "INCOMPARABLE"
+    assert compare(left, disjoint)["relationship"] == "INCOMPARABLE"
+    assert common_request(left, overlapping)["request"] == request([3], [])
+    assert not common_request(left, disjoint)["overlap"]
+
+
+@pytest.mark.parametrize("code", ["MISSING_INPUT", "UNEXPECTED_INPUT", "DTYPE", "RANK"])
+def test_common_request_structural_reasons(code):
+    left = contract([], [])
+    right = contract([], [])
+    if code == "MISSING_INPUT":
+        del right["inputs"]["b"]
+    elif code == "UNEXPECTED_INPUT":
+        del left["inputs"]["b"]
+    elif code == "DTYPE":
+        right["inputs"]["a"]["dtype"] = "int32"
+    else:
+        right["inputs"]["a"]["shape"] = [0]
+    result = common_request(left, right)
+    assert result["schema"] == "shapeadmit-common-request-v1"
+    assert not result["overlap"] and result["request"] is None
+    assert result["reason"]["code"] == code
+
+
+def test_common_request_accepts_two_scalar_contracts():
+    model = contract([], [])
+    assert common_request(model, model)["request"] == request([], [])
+
+
+def test_common_request_rejects_invalid_contract_even_if_structure_differs():
+    with pytest.raises(InvalidContract):
+        common_request(contract([], []), contract([-1], []))
+
+
+def test_common_request_matches_64_requests_per_seeded_pair():
+    rng = random.Random(190228)
+    counts = [0, 0]
+    for _ in range(900):
+        left, right = random_contract(rng), random_contract(rng)
+        both = independent_language(left) & independent_language(right)
+        report = common_request(left, right)
+        assert common_request(right, left) == report
+        assert report["overlap"] == bool(both)
+        counts[bool(both)] += 1
+        if both:
+            assert report["reason"] is None
+            req = report["request"]
+            assert tuple(
+                req["inputs"]["a"]["shape"] + req["inputs"]["b"]["shape"]
+            ) == min(both)
+            assert check(left, req)["accepted"] and check(right, req)["accepted"]
+        else:
+            assert report["request"] is None
+            assert report["reason"]["code"] == "EMPTY_INTERVAL"
+    assert min(counts) >= 10
+
+
 def test_maximum_shape_no_enumeration():
     names = [f"input_{i}" for i in range(64)]
     old = {
@@ -192,6 +288,9 @@ def test_maximum_shape_no_enumeration():
     }
     assert compare(old, new)["relationship"] == "NARROWED"
     assert witness(old, new)[1]["code"] == "AXIS_EQUALITY"
+    common = common_request(old, new)["request"]
+    assert common is not None
+    assert all(spec["shape"] == [0] * 16 for spec in common["inputs"].values())
 
 
 def test_disjoint_range_uses_a_size_admitted_by_source():

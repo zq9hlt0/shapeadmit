@@ -9,9 +9,24 @@ python -m pip install .
 shapeadmit compare examples/baseline.json examples/replacement.json  # 1
 shapeadmit check examples/baseline.json examples/request.json          # 0
 shapeadmit check examples/replacement.json examples/request.json       # 1
+shapeadmit common-request examples/baseline.json examples/replacement.json  # 0
 ```
 
-`compare` exits 0 for equivalent or widened input admission, 1 for narrowed or incomparable. `check` exits 0 for an accepted request or 1 for a rejected request. Both return JSON; exit 2 means malformed/unsupported input, CLI usage error, or report failure, never a compatibility verdict. Distinguish a nonzero process exit from a valid report when using this in CI. Inputs must be local regular UTF-8 JSON files up to 256 KiB, with unique member names.
+`compare` exits 0 for equivalent or widened input admission, 1 for narrowed or incomparable. `check` exits 0 for an accepted request or 1 for a rejected request. `common-request` exits 0 when the two contracts admit at least one of the same requests, 1 when they admit none. All return JSON; exit 2 means malformed/unsupported input, CLI usage error, or report failure, never a verdict. Distinguish a nonzero process exit from a valid report when using this in CI. Inputs must be local regular UTF-8 JSON files up to 256 KiB, with unique member names.
+
+## Find a shared smoke-test shape
+
+`compare` answers whether every request admitted by one contract is admitted by the other. Two incomparable contracts can still share some requests, or share none. `common-request LEFT RIGHT` tells you which, without changing the `compare` or `check` reports. It also finds a request you can use to choose matching input shapes for both versions when planning an integration test:
+
+```sh
+shapeadmit common-request examples/baseline.json examples/replacement.json > overlap.json
+# On exit 0, extract the request as a standalone JSON file, for example with jq:
+jq '.request' overlap.json > common.json
+shapeadmit check examples/baseline.json common.json
+shapeadmit check examples/replacement.json common.json
+```
+
+The `shapeadmit-common-request-v1` report has `overlap`, `request`, `reason`, and `scope` fields in addition to `schema`. On overlap, `request` is concrete metadata and `reason` is null. Shapeadmit links axes that either contract requires to be equal, intersects their inclusive intervals, and picks the smallest allowed size in each group. It does not enumerate shapes. If there is no overlap, `request` is null and `reason` is the first structural mismatch or an `EMPTY_INTERVAL` with a representative input and axis for the conflicting group. Structural mismatches describe the right contract relative to the left. A shared request is a starting point for a test, not evidence that the two contracts are compatible overall or that either model will run it.
 
 ## Contract format
 

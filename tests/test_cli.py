@@ -89,3 +89,41 @@ def test_importable_main_does_not_redirect(monkeypatch):
     monkeypatch.setattr(sys, "stdout", stdout)
     assert main(["compare", str(BASE), str(BASE)]) == 2
     assert sys.stdout is stdout
+
+
+def test_common_request_cli_replays_on_both_inputs(tmp_path):
+    run = subprocess.run(
+        command("common-request", BASE, NEW),
+        check=False,
+        capture_output=True,
+        timeout=10,
+    )
+    assert run.returncode == 0 and not run.stderr
+    report = json.loads(run.stdout)
+    assert report["schema"] == "shapeadmit-common-request-v1"
+    assert report["overlap"] is True and report["reason"] is None
+    req = tmp_path / "common.json"
+    req.write_text(json.dumps(report["request"]))
+    for model in (BASE, NEW):
+        checked = subprocess.run(
+            command("check", model, req), check=False, capture_output=True, timeout=10
+        )
+        assert checked.returncode == 0 and not checked.stderr
+        assert json.loads(checked.stdout)["accepted"] is True
+
+
+def test_common_request_cli_separates_no_overlap_from_invalid_input(tmp_path):
+    other = tmp_path / "other.json"
+    document = json.loads(NEW.read_text())
+    document["inputs"]["tokens"]["shape"][0] = 0
+    other.write_text(json.dumps(document))
+    args = command("common-request", BASE, other)
+    run = subprocess.run(args, check=False, capture_output=True, timeout=10)
+    assert run.returncode == 1 and not run.stderr
+    report = json.loads(run.stdout)
+    assert report["overlap"] is False and report["request"] is None
+    assert report["reason"]["code"] == "EMPTY_INTERVAL"
+
+    other.write_text("{}")
+    run = subprocess.run(args, check=False, capture_output=True, timeout=10)
+    assert run.returncode == 2 and not run.stdout and b"Traceback" not in run.stderr
