@@ -4,7 +4,8 @@ import re
 from dataclasses import dataclass
 
 MAX_DIM = 2**31 - 1
-MAX_INPUTS = 64
+# A decoder exported with its key/value cache declares two inputs per layer.
+MAX_INPUTS = 1024
 MAX_RANK = 16
 MAX_NAME = 96
 MAX_SYMBOLS = MAX_INPUTS * MAX_RANK

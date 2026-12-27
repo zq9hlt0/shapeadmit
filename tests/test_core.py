@@ -200,3 +200,29 @@ def test_disjoint_range_uses_a_size_admitted_by_source():
     req, rejection = witness(old, new)
     assert req == request([9], [])
     assert rejection["code"] == "AXIS_RANGE"
+
+
+def decoder_contract(layers, dtype="float32"):
+    """Exported decoders declare a key and a value input for every layer."""
+    inputs = {"input_ids": {"dtype": "int64", "shape": ["batch", "length"]}}
+    for layer in range(layers):
+        for part in ("key", "value"):
+            inputs[f"past_key_values.{layer}.{part}"] = {
+                "dtype": dtype,
+                "shape": ["batch", 8, "past", 64],
+            }
+    symbols = {name: [0, None] for name in ("batch", "length", "past")}
+    return {"schema": 1, "inputs": inputs, "symbols": symbols}
+
+
+@pytest.mark.parametrize("layers", [37, 511])
+def test_deep_decoder_signature_is_accepted(layers):
+    same = compare(decoder_contract(layers), decoder_contract(layers))
+    assert same["relationship"] == "EQUIVALENT"
+    changed = compare(decoder_contract(layers), decoder_contract(layers, "float16"))
+    assert changed["relationship"] == "INCOMPARABLE"
+
+
+def test_input_count_is_still_bounded():
+    with pytest.raises(InvalidContract, match="1 to 1024"):
+        compare(decoder_contract(512), decoder_contract(512))
