@@ -7,6 +7,7 @@ import stat
 import sys
 
 from .core import InvalidContract, check, compare
+from .onnx_import import contract_from_onnx
 
 MAX_INPUT_BYTES = 256 * 1024
 
@@ -55,9 +56,16 @@ def _execute(argv):
     check_parser = sub.add_parser("check", help="Check one request's metadata")
     check_parser.add_argument("contract")
     check_parser.add_argument("request")
+    onnx_parser = sub.add_parser(
+        "from-onnx", help="Print the contract an ONNX model's inputs declare"
+    )
+    onnx_parser.add_argument("model")
     args = parser.parse_args(argv)
     try:
-        if args.mode == "compare":
+        if args.mode == "from-onnx":
+            result = contract_from_onnx(args.model)
+            passed = True
+        elif args.mode == "compare":
             result = compare(
                 _read(args.baseline, "baseline"), _read(args.replacement, "replacement")
             )
@@ -68,6 +76,8 @@ def _execute(argv):
             )
             passed = result["accepted"]
         text = json.dumps(result, ensure_ascii=True, sort_keys=True, indent=2) + "\n"
+        if args.mode == "from-onnx" and len(text) > MAX_INPUT_BYTES:
+            raise InvalidContract("model: contract exceeds the input byte limit")
     except (ValueError, MemoryError, RecursionError) as exc:
         print(f"shapeadmit: invalid or incomplete input; {exc}", file=sys.stderr)
         return 2, False

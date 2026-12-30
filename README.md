@@ -13,6 +13,17 @@ shapeadmit check examples/replacement.json examples/request.json       # 1
 
 `compare` exits 0 for equivalent or widened input admission, 1 for narrowed or incomparable. `check` exits 0 for an accepted request or 1 for a rejected request. Both return JSON; exit 2 means malformed/unsupported input, CLI usage error, or report failure, never a compatibility verdict. Distinguish a nonzero process exit from a valid report when using this in CI. Inputs must be local regular UTF-8 JSON files up to 256 KiB, with unique member names.
 
+## From an ONNX model
+
+```sh
+python -m pip install ".[onnx]"
+shapeadmit from-onnx old/model.onnx > old.json
+shapeadmit from-onnx new/model.onnx > new.json
+shapeadmit compare old.json new.json
+```
+
+`from-onnx` reads the graph's input declarations: names, element types and shapes. A named dimension becomes a symbol with no upper bound, an unnamed one becomes `null`, and weights listed among the inputs are left out. No operator is inspected or run, and external weight files are not opened. A model says nothing about the smallest or largest size it really handles, so add those bounds to `symbols` yourself if you know them. Inputs that are not plain tensors, or that declare no rank, stop with exit 2.
+
 ## Contract format
 
 ```json
@@ -37,6 +48,6 @@ To get a witness, look at `baseline_to_replacement.counterexample` and its `reje
 
 After matching names, dtypes and ranks, each source-axis interval must fit the corresponding target interval. Each target equality must be forced by the source: either both axes reference one source variable or both independent source axes are pinned to the same singleton. These checks are necessary and sufficient for this language. A failed check can be shown by changing at most one source variable from its minimum assignment. Witnesses are rechecked against both contracts; the rejection in the report is the first failed rule in a deterministic walk, not every failure. Comparisons do not enumerate shapes.
 
-This tool does not import model files, inspect graph operators, infer actual model signatures, predict runtime acceptance, compare outputs, check execution or memory, or support optional inputs, implicit casting, arithmetic expressions, multiple signature alternatives, or constraints between axes other than equality. Use integration tests against the actual replacement too.
+Apart from the input declarations read by `from-onnx`, this tool does not read model files. It does not inspect graph operators, infer actual model signatures, predict runtime acceptance, compare outputs, check execution or memory, or support optional inputs, implicit casting, arithmetic expressions, multiple signature alternatives, or constraints between axes other than equality. Use integration tests against the actual replacement too.
 
 Implementation, tests and documentation are AI-authored. No claim of user authorship or personal review is made.

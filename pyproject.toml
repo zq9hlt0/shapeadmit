@@ -9,6 +9,9 @@ description = "Check replacement compatibility of declared tensor input contract
 readme = "README.md"
 requires-python = ">=3.10"
 
+[project.optional-dependencies]
+onnx = ["onnx>=1.14"]
+
 [project.scripts]
 shapeadmit = "shapeadmit.cli:entrypoint"
 
