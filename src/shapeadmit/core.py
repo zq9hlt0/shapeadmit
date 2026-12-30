@@ -39,7 +39,7 @@ def _dimension(value):
     return value
 
 
-def _name(value):
+def _name(value, label="input names"):
     if (
         type(value) is not str
         or not 1 <= len(value) <= MAX_NAME
@@ -49,15 +49,14 @@ def _name(value):
         )
     ):
         raise InvalidContract(
-            "input names must be bounded nonempty strings without controls"
+            f"{label} must be bounded nonempty strings without controls"
         )
 
 
 def _symbol(value):
-    if type(value) is not str or not re.fullmatch(
-        r"[A-Za-z_][A-Za-z0-9_]{0,63}", value
-    ):
-        raise InvalidContract("invalid symbol name")
+    # Exporters write names such as "past_sequence_length + 1". A symbol is only
+    # an identifier: equal strings are one dimension, and nothing is evaluated.
+    _name(value, "symbol names")
 
 
 def _dtype(value):

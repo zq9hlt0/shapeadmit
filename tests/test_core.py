@@ -119,7 +119,9 @@ def test_invalid_name(name):
         ({"x": [2, 1]}, ["x"]),
         ({"x": [True, None]}, ["x"]),
         ({"x": [0, 1]}, []),
-        ({"bad-name": [0, 1]}, ["bad-name"]),
+        ({"": [0, 1]}, [""]),
+        ({"x\n": [0, 1]}, ["x\n"]),
+        ({"x" * 97: [0, 1]}, ["x" * 97]),
     ],
 )
 def test_invalid_symbol_table(symbols, shape):
@@ -226,3 +228,17 @@ def test_deep_decoder_signature_is_accepted(layers):
 def test_input_count_is_still_bounded():
     with pytest.raises(InvalidContract, match="1 to 1024"):
         compare(decoder_contract(512), decoder_contract(512))
+
+
+def test_exported_dimension_names_are_identifiers_not_arithmetic():
+    # A GPT-2 decoder exported with its cache names the mask length this way.
+    past, grown = "past_sequence_length", "past_sequence_length + 1"
+    symbols = {past: [0, None], grown: [0, None]}
+    exported = contract([grown], [past], symbols=symbols)
+    assert compare(exported, exported)["relationship"] == "EQUIVALENT"
+    # Nothing is evaluated, so the two lengths are unrelated dimensions.
+    assert check(exported, request([7], [2]))["accepted"]
+    tied = contract([past], [past], symbols={past: [0, None]})
+    _, rejection = witness(exported, tied)
+    assert rejection["code"] == "AXIS_EQUALITY"
+    assert compare(tied, exported)["relationship"] == "WIDENED"
