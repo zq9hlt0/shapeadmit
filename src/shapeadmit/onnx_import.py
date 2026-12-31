@@ -10,7 +10,7 @@ from .core import InvalidContract, _compile
 _DTYPES = {"FLOAT": "float32", "DOUBLE": "float64"}
 
 
-def contract_from_onnx(path):
+def contract_from_onnx(path, *, fixed_weights=False):
     try:
         import onnx
     except ImportError:
@@ -31,7 +31,7 @@ def contract_from_onnx(path):
     inputs, symbols = {}, {}
     for value in graph.input:
         has_default = value.name in weights
-        if has_default and model.ir_version < 4:
+        if has_default and (fixed_weights or model.ir_version < 4):
             continue
         label = f"model input {value.name!r}"
         if value.type.WhichOneof("value") != "tensor_type":

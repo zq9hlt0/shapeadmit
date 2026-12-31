@@ -67,10 +67,17 @@ def _execute(argv):
         "from-onnx", help="Print the contract an ONNX model's inputs declare"
     )
     onnx_parser.add_argument("model")
+    onnx_parser.add_argument(
+        "--fixed-weights",
+        action="store_true",
+        help="leave out inputs that have a weight as default: no caller feeds them",
+    )
     args = parser.parse_args(argv)
     try:
         if args.mode == "from-onnx":
-            result = contract_from_onnx(args.model)
+            result = contract_from_onnx(
+                args.model, fixed_weights=args.fixed_weights
+            )
             passed = True
         elif args.mode == "compare":
             result = compare(

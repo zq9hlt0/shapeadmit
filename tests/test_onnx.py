@@ -175,3 +175,16 @@ def test_agrees_with_onnxruntime(tmp_path, capsys, ir, overridable):
         except Exception:  # onnxruntime raises several unrelated types
             accepted = False
         assert check(contract, asked)["accepted"] is accepted
+
+
+def test_fixed_weights_leaves_every_default_out(tmp_path, capsys):
+    name = "w" * 120  # too long for a contract, common in exported weights
+    path = model(
+        tmp_path,
+        [tensor("x", [2]), tensor(name, [2])],
+        [helper.make_tensor(name, TensorProto.INT64, [2], [1, 1])],
+    )
+    assert run(capsys, "from-onnx", path)[0] == 2
+    code, out, _ = run(capsys, "from-onnx", "--fixed-weights", path)
+    assert code == 0
+    assert list(out["inputs"]) == ["x"]
