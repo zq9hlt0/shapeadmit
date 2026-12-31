@@ -41,8 +41,15 @@ def _read(path, label):
             object_pairs_hook=_object,
             parse_constant=_invalid_constant,
         )
-    except (OSError, UnicodeError, RecursionError, json.JSONDecodeError) as exc:
-        raise InvalidContract(f"{label}: unreadable or invalid UTF-8 JSON") from exc
+    except OSError as exc:
+        raise InvalidContract(f"{label}: cannot read: {exc.strerror or exc}") from exc
+    except UnicodeError as exc:
+        raise InvalidContract(f"{label}: not UTF-8") from exc
+    except json.JSONDecodeError as exc:
+        where = f"line {exc.lineno} column {exc.colno}"
+        raise InvalidContract(f"{label}: invalid JSON at {where}: {exc.msg}") from exc
+    except RecursionError as exc:
+        raise InvalidContract(f"{label}: JSON nested too deeply") from exc
 
 
 def _execute(argv):

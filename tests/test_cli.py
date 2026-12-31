@@ -89,3 +89,22 @@ def test_importable_main_does_not_redirect(monkeypatch):
     monkeypatch.setattr(sys, "stdout", stdout)
     assert main(["compare", str(BASE), str(BASE)]) == 2
     assert sys.stdout is stdout
+
+
+@pytest.mark.parametrize(
+    "payload, expected",
+    [
+        (None, "baseline: cannot read: No such file or directory"),
+        (b"\xff", "baseline: not UTF-8"),
+        (b'{"schema":\n oops}', "baseline: invalid JSON at line 2 column 2: "),
+        (b"[" * 200000, "baseline: JSON nested too deeply"),
+    ],
+)
+def test_input_errors_name_the_cause(tmp_path, capsys, payload, expected):
+    path = tmp_path / "contract.json"
+    if payload is not None:
+        path.write_bytes(payload)
+    assert main(["compare", str(path), str(path)]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert expected in captured.err
