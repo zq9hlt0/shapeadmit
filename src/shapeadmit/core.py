@@ -26,6 +26,7 @@ class _Variable:
 class _Signature:
     dtype: str
     axes: tuple[_Variable, ...]
+    optional: bool  # a request may leave this input out
 
 
 def _fields(record, required, label):
@@ -64,16 +65,23 @@ def _dtype(value):
         raise InvalidContract("dtype must be a lowercase ASCII token")
 
 
-def _inputs(document, fields):
+def _inputs(document, fields, *, contract):
     _fields(document, fields, "document")
     if type(document["schema"]) is not int or document["schema"] != 1:
         raise InvalidContract("document: expected schema 1")
     items = document["inputs"]
-    if type(items) is not dict or not 1 <= len(items) <= MAX_INPUTS:
-        raise InvalidContract(f"expected 1 to {MAX_INPUTS} named inputs")
+    # A request can be empty, when every input it could name is optional.
+    fewest = 1 if contract else 0
+    if type(items) is not dict or not fewest <= len(items) <= MAX_INPUTS:
+        raise InvalidContract(f"expected {fewest} to {MAX_INPUTS} named inputs")
     for name, item in items.items():
         _name(name)
-        _fields(item, {"dtype", "shape"}, "input")
+        expected = {"dtype", "shape"}
+        if contract and type(item) is dict and "optional" in item:
+            expected.add("optional")
+            if type(item["optional"]) is not bool:
+                raise InvalidContract("optional must be true or false")
+        _fields(item, expected, "input")
         _dtype(item["dtype"])
         if type(item["shape"]) is not list or len(item["shape"]) > MAX_RANK:
             raise InvalidContract(f"shape must be a list of rank at most {MAX_RANK}")
@@ -81,7 +89,7 @@ def _inputs(document, fields):
 
 
 def _compile(contract):
-    entries = _inputs(contract, {"schema", "inputs", "symbols"})
+    entries = _inputs(contract, {"schema", "inputs", "symbols"}, contract=True)
     declared = contract["symbols"]
     if type(declared) is not dict or len(declared) > MAX_SYMBOLS:
         raise InvalidContract("symbols must be a bounded object")
@@ -110,7 +118,9 @@ def _compile(contract):
                 lo, hi = (0, MAX_DIM) if value is None else (_dimension(value), value)
                 axes.append(_Variable(next_slot, lo, hi))
                 next_slot += 1
-        signatures[name] = _Signature(item["dtype"], tuple(axes))
+        signatures[name] = _Signature(
+            item["dtype"], tuple(axes), item.get("optional", False)
+        )
     if used != variables.keys():
         raise InvalidContract("all declared symbols must be used")
     return signatures
@@ -118,7 +128,7 @@ def _compile(contract):
 
 def _concrete(request):
     result = {}
-    for name, item in _inputs(request, {"schema", "inputs"}):
+    for name, item in _inputs(request, {"schema", "inputs"}, contract=False):
         result[name] = (
             item["dtype"],
             tuple(_dimension(value) for value in item["shape"]),
@@ -126,14 +136,20 @@ def _concrete(request):
     return result
 
 
+def _required(signature):
+    return {name for name, spec in signature.items() if not spec.optional}
+
+
 def _structure(signature, request):
-    missing = signature.keys() - request.keys()
+    missing = _required(signature) - request.keys()
     if missing:
         return {"code": "MISSING_INPUT", "input": min(missing)}
     unexpected = request.keys() - signature.keys()
     if unexpected:
         return {"code": "UNEXPECTED_INPUT", "input": min(unexpected)}
     for name, spec in signature.items():
+        if name not in request:
+            continue
         dtype, axes = request[name]
         if dtype != spec.dtype:
             return {
@@ -158,6 +174,8 @@ def _rejection(signature, request):
         return structural
     seen = {}
     for name, spec in signature.items():
+        if name not in request:
+            continue
         for index, (rule, size) in enumerate(zip(spec.axes, request[name][1])):
             if not rule.lower <= size <= rule.upper:
                 return {
@@ -217,17 +235,23 @@ def _different(left, right):
 
 
 def _counterexample(source, target):
+    # Feeding every input the source declares applies the most constraints.
     default = _request(source, {})
+    newly_required = _required(target) - _required(source)
+    if newly_required:
+        return {k: v for k, v in default.items() if k not in newly_required}
     if _structure(target, default) is not None:
         return default
-    for name, spec in target.items():
+    # optional target inputs the source never feeds place no constraint
+    shared = [(name, spec) for name, spec in target.items() if name in source]
+    for name, spec in shared:
         for old, new in zip(source[name].axes, spec.axes):
             if old.lower < new.lower:
                 return default
             if old.upper > new.upper:
                 return _request(source, {old.slot: max(old.lower, new.upper + 1)})
     anchors = {}
-    for name, spec in target.items():
+    for name, spec in shared:
         for old, new in zip(source[name].axes, spec.axes):
             first = anchors.setdefault(new.slot, old)
             override = _different(first, old)

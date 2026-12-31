@@ -18,16 +18,20 @@ def contract_from_onnx(path):
             'reading a model needs the onnx package: pip install "shapeadmit[onnx]"'
         ) from None
     try:
-        graph = onnx.load(path, load_external_data=False).graph
+        model = onnx.load(path, load_external_data=False)
+        graph = model.graph
     except Exception as exc:  # onnx raises protobuf and OS errors alike
         raise InvalidContract("model: unreadable or not an ONNX file") from exc
 
-    # Older exports also list weights among the inputs. Callers do not feed them.
+    # A weight that is also a graph input is a default the caller may override,
+    # from IR 4 on. Before that every weight had to be listed among the inputs,
+    # and it cannot be fed.
     weights = {item.name for item in graph.initializer}
     weights.update(item.values.name for item in graph.sparse_initializer)
     inputs, symbols = {}, {}
     for value in graph.input:
-        if value.name in weights:
+        has_default = value.name in weights
+        if has_default and model.ir_version < 4:
             continue
         label = f"model input {value.name!r}"
         if value.type.WhichOneof("value") != "tensor_type":
@@ -54,6 +58,8 @@ def contract_from_onnx(path):
             else:
                 shape.append(None)
         inputs[value.name] = {"dtype": _DTYPES.get(kind, kind.lower()), "shape": shape}
+        if has_default:
+            inputs[value.name]["optional"] = True
     contract = {"schema": 1, "inputs": inputs, "symbols": symbols}
     _compile(contract)  # never write a contract that compare would refuse
     return contract
